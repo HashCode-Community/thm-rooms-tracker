@@ -1,5 +1,6 @@
 import {
   ROADMAP_DISCLAIMER,
+  SlugSchema,
   TrackDetailResponseSchema,
   TrackListResponseSchema,
 } from "@thm/shared";
@@ -21,11 +22,7 @@ import { findTrackBySlug, listTracks } from "../queries/tracks.js";
  */
 
 const TrackSlugParamsSchema = z.object({
-  slug: z
-    .string()
-    .min(1)
-    .max(80)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug de parcours invalide"),
+  slug: SlugSchema,
 });
 
 const CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=3600";

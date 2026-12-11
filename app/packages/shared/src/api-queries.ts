@@ -51,7 +51,7 @@ function multiValue<Out, In>(item: z.ZodType<Out, In>) {
  * Un slug inconnu n'est PAS une erreur — il donne zero resultat, ce qui est la
  * reponse juste. Seule une forme impossible est rejetee.
  */
-const SlugSchema = z
+export const SlugSchema = z
   .string()
   .min(1)
   .max(80)
