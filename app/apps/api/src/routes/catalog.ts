@@ -216,7 +216,9 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ["catalogue"],
         summary: "Chiffres du catalogue",
-        description: "Comptes sur les rooms ACTIVES uniquement.",
+        description:
+          "Comptes sur les rooms ACTIVES uniquement. `dernierImport` indique la fin " +
+          "du dernier import réussi en UTC, ou null si aucune exécution n'a réussi.",
         response: { 200: StatsResponseSchema },
       },
     },

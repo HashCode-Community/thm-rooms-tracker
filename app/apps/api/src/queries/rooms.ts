@@ -5,6 +5,7 @@ import {
   categories,
   type categorySource,
   difficulties,
+  importRuns,
   roomCategories,
   rooms,
   roomTags,
@@ -348,6 +349,7 @@ export async function findRoomBriefsByCodes(codes: readonly string[]): Promise<R
 }
 
 export type CatalogStats = {
+  dernierImport: string | null;
   rooms: { total: number; withoutTeam: number };
   durationMinutes: { total: number; min: number | null; max: number | null };
   byDifficulty: Array<{ key: string; label: string; level: number; count: number }>;
@@ -375,7 +377,7 @@ export async function computeStats(): Promise<CatalogStats> {
     .leftJoin(roomTeams, eq(roomTeams.roomId, rooms.id))
     .where(and(active, sql`${roomTeams.roomId} is null`));
 
-  const [byDifficulty, byType, byTeam, tagCounts] = await Promise.all([
+  const [byDifficulty, byType, byTeam, tagCounts, lastImport] = await Promise.all([
     db
       .select({
         key: difficulties.key,
@@ -409,12 +411,19 @@ export async function computeStats(): Promise<CatalogStats> {
       .select({ kind: tags.kind, count: countDistinct(tags.id) })
       .from(tags)
       .groupBy(tags.kind),
+    db
+      .select({
+        finishedAt: sql<Date | null>`max(${importRuns.finishedAt})`.mapWith(importRuns.finishedAt),
+      })
+      .from(importRuns)
+      .where(sql`${importRuns.report}->>'status' = 'succeeded'`),
   ]);
 
   const tagsByKind = { technology: 0, tool: 0, skill: 0 };
   for (const row of tagCounts) tagsByKind[row.kind] = row.count;
 
   return {
+    dernierImport: lastImport[0]?.finishedAt?.toISOString() ?? null,
     rooms: { total: totals?.total ?? 0, withoutTeam: withoutTeam?.total ?? 0 },
     durationMinutes: {
       total: totals?.duration ?? 0,
