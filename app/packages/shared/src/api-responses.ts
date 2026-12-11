@@ -188,6 +188,8 @@ export const CategoryListResponseSchema = z.object({
 });
 
 export const StatsResponseSchema = z.object({
+  // Facultatif pour les clients qui lisent encore une ancienne réponse en cache.
+  dernierImport: z.iso.datetime().nullable().optional(),
   rooms: z.object({ total: z.number().int(), withoutTeam: z.number().int() }),
   durationMinutes: z.object({
     total: z.number().int(),

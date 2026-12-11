@@ -15,6 +15,8 @@ import { useProgression } from "../progression.js";
 import { useTitre } from "../titre.js";
 import { rootRoute } from "./root.js";
 
+const DATE_IMPORT = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+
 const NIVEAUX: Readonly<Record<string, string>> = {
   beginner: "Débutant",
   intermediate: "Intermédiaire",
@@ -39,6 +41,7 @@ function Home(): ReactNode {
       ? "Rooms TryHackMe, trois parcours"
       : `${stats.data.rooms.total} rooms TryHackMe, trois parcours`,
   );
+  const dernierImport = stats.data?.dernierImport ?? null;
   const tracks = useResource<TrackListResponse>(urls.tracks());
   const progression = useProgression();
   const codes = useMemo(
@@ -144,6 +147,19 @@ function Home(): ReactNode {
             />
           )}
         </ul>
+      )}
+
+      {stats.data !== null && (
+        <p className="petit doux">
+          {dernierImport === null ? (
+            "Date du dernier import du catalogue indisponible."
+          ) : (
+            <>
+              Dernier import du catalogue :{" "}
+              <time dateTime={dernierImport}>{DATE_IMPORT.format(new Date(dernierImport))}</time>.
+            </>
+          )}
+        </p>
       )}
 
       <section className="section-accueil apparition" ref={apparition}>

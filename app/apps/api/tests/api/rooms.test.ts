@@ -9,6 +9,7 @@ type RoomSummary = {
   code: string;
   title: string;
   durationMinutes: number | null;
+  publishedAt: string | null;
   difficulty: { key: string; level: number };
   type: { key: string };
   teams: Array<{ key: string }>;
@@ -45,6 +46,20 @@ describe("/api/rooms — liste et pagination", () => {
     expect(body.pagination.totalPages).toBe(Math.ceil(EXPECTED_ROOMS / 24));
     expect(body.data).toHaveLength(24);
     expect(body.search).toBeNull();
+  });
+
+  it("trie par popularité par défaut, et par republication seulement sur demande", async () => {
+    const [defaultList, popularList, recentList] = await Promise.all([
+      list("/api/rooms?limit=100"),
+      list("/api/rooms?limit=100&sort=popular"),
+      list("/api/rooms?limit=100&sort=recent"),
+    ]);
+    const codes = (body: RoomList) => body.data.map((room) => room.code);
+    expect(codes(defaultList)).toEqual(codes(popularList));
+    expect(codes(defaultList)).not.toEqual(codes(recentList));
+
+    const dates = recentList.data.map((room) => room.publishedAt ?? "");
+    expect(dates).toEqual([...dates].sort().reverse());
   });
 
   it("n'expose ni `id`, ni `raw`, ni `search_vector`", async () => {
