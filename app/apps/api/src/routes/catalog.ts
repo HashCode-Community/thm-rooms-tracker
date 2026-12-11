@@ -75,8 +75,10 @@ export const catalogRoutes: FastifyPluginAsyncZod = async (app) => {
         description:
           `${FILTER_SEMANTICS} ` +
           "Tri : tout ORDER BY est departage par `code` croissant, ce qui rend la " +
-          "pagination par offset stable malgre les ex aequo (710 des 714 rooms sont " +
-          "ex aequo sur la duree). Recherche : `websearch_to_tsquery` sur le vecteur " +
+          "pagination par offset stable malgré les ex æquo. Le tri par défaut est `popular`. " +
+          "Le tri explicite `recent` utilise `publishedAt`, une date de republication et non " +
+          "de création ; il ne désigne donc pas les nouvelles rooms. " +
+          "Recherche : `websearch_to_tsquery` sur le vecteur " +
           "de recherche, repli par similarite trigramme sur le titre si le terme ne " +
           "ramene rien dans tout le catalogue.",
         querystring: RoomListQuerySchema,
