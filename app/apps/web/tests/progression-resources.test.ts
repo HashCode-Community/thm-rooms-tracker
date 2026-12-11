@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { MAX_BATCH_CODES } from "@thm/shared";
 import {
+  ApiError,
   BATCH_CHUNK_BYTES,
   BATCH_CHUNK_CODES,
   BATCH_URL_BASE,
@@ -63,7 +64,10 @@ const fetchOriginal = globalThis.fetch;
  * de la demande : une recomposition qui se contenterait de concatener les
  * tranches rendrait cet ordre-la, et le test doit le faire tomber.
  */
-function installerServeur(codesInconnus: ReadonlySet<string> = new Set()): readonly Appel[] {
+function installerServeur(
+  codesInconnus: ReadonlySet<string> = new Set(),
+  erreurLot?: (codes: readonly string[]) => number | undefined,
+): readonly Appel[] {
   const appels: Appel[] = [];
 
   globalThis.fetch = (entree: string | URL | Request): Promise<Response> => {
@@ -72,6 +76,8 @@ function installerServeur(codesInconnus: ReadonlySet<string> = new Set()): reado
     if (url.startsWith("/api/rooms/batch")) {
       const codes = new URL(url, "http://local").searchParams.getAll("code");
       appels.push({ url, codes });
+      const status = erreurLot?.(codes);
+      if (status !== undefined) return Promise.resolve(new Response(null, { status }));
       const connus = codes.filter((code) => !codesInconnus.has(code));
       return Promise.resolve(
         reponse({
@@ -179,13 +185,54 @@ describe("decoupage du lot", () => {
   it("ne demande pas deux fois le meme code, meme a cheval sur deux tranches", async () => {
     const codes = codesFactices(TOTAL_CATALOGUE);
     const demande = [...codes, codes[0], codes[250]] as string[];
-    installerServeur();
+    const appels = installerServeur();
 
     const ressources = await loadProgressionResources(demande, new AbortController().signal);
 
+    assert.deepEqual(
+      appels.flatMap(({ codes }) => codes),
+      codes,
+    );
     assert.equal(ressources.rooms.length, TOTAL_CATALOGUE);
     const uniques = new Set(ressources.rooms.map((room) => room.code));
     assert.equal(uniques.size, TOTAL_CATALOGUE);
+  });
+});
+
+describe("échec partiel des lots de progression", () => {
+  for (const status of [429, 502]) {
+    it(`garde le lot réussi sur HTTP ${status} sans déclarer les autres rooms disparues`, async () => {
+      const codes = codesFactices(102);
+      const disparu = "ROOM-0001";
+      installerServeur(new Set([disparu]), (lot) =>
+        lot.includes("ROOM-0100") ? status : undefined,
+      );
+
+      const ressources = await loadProgressionResources(codes, new AbortController().signal);
+
+      assert.deepEqual(
+        ressources.rooms.map((room) => room.code),
+        codes.slice(0, 100).filter((code) => code !== disparu),
+      );
+      assert.deepEqual(ressources.missing, [disparu]);
+      assert.deepEqual(ressources.unavailable, codes.slice(100));
+    });
+  }
+
+  it("conserve l’erreur pour proposer une reprise quand tous les lots échouent", async () => {
+    installerServeur(new Set(), () => 502);
+    await assert.rejects(
+      loadProgressionResources(codesFactices(102), new AbortController().signal),
+      (error) => error instanceof ApiError && error.status === 502,
+    );
+  });
+
+  it("ignore une requête annulée même si le serveur finit par répondre", async () => {
+    installerServeur();
+    const controller = new AbortController();
+    const result = loadProgressionResources(codesFactices(102), controller.signal);
+    controller.abort();
+    await assert.rejects(result, { name: "AbortError" });
   });
 });
 

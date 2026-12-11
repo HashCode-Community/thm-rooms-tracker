@@ -1,4 +1,4 @@
-import { createRoute, Link } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { computeTrackProgress, nextStepPosition } from "@thm/shared";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -7,14 +7,19 @@ import { AnneauProgression } from "../components/AnneauProgression.js";
 import { formatDuration } from "../components/badges.js";
 import { CheminEnPointilles } from "../components/CheminEnPointilles.js";
 import { EntetePage } from "../components/EntetePage.js";
-import { Empty, ErrorState, Loading } from "../components/states.js";
+import { ErrorState, Loading } from "../components/states.js";
 import { Button, ProgressBar } from "../components/ui/index.js";
 import { ProgressionDownloadLink, RoomCompletionControl, useProgression } from "../progression.js";
 import { grouperParParcours, type RoomTerminee } from "../progression-groupes.js";
 import { summarizeCompletedRooms } from "../progression-summary.js";
 import { useTitre } from "../titre.js";
 
-const EMPTY_RESOURCES: ProgressionResources = { rooms: [], missing: [], tracks: [] };
+const EMPTY_RESOURCES: ProgressionResources = {
+  rooms: [],
+  missing: [],
+  unavailable: [],
+  tracks: [],
+};
 
 function useProgressionResources(codes: readonly string[]): Async<ProgressionResources> & {
   reload(): void;
@@ -26,10 +31,12 @@ function useProgressionResources(codes: readonly string[]): Async<ProgressionRes
       : { status: "loading", data: null },
   );
 
-  const run = useCallback((): (() => void) => {
+  const [revision, setRevision] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: le bouton Réessayer relance la même requête.
+  useEffect(() => {
     if (key === "") {
       setState({ status: "ok", data: EMPTY_RESOURCES });
-      return () => {};
+      return;
     }
 
     const controller = new AbortController();
@@ -37,10 +44,10 @@ function useProgressionResources(codes: readonly string[]): Async<ProgressionRes
     setState((previous) => ({ status: "loading", data: previous.data }));
     loadProgressionResources(requestedCodes, controller.signal)
       .then((data) => {
-        setState({ status: "ok", data });
+        if (!controller.signal.aborted) setState({ status: "ok", data });
       })
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (controller.signal.aborted) return;
         setState((previous) => ({
           status: "error",
           error: error instanceof Error ? error : new Error(String(error)),
@@ -49,13 +56,9 @@ function useProgressionResources(codes: readonly string[]): Async<ProgressionRes
       });
 
     return () => controller.abort();
-  }, [key]);
+  }, [key, revision]);
 
-  useEffect(() => run(), [run]);
-
-  const reload = useCallback(() => {
-    run();
-  }, [run]);
+  const reload = useCallback(() => setRevision((value) => value + 1), []);
   return { ...state, reload };
 }
 
@@ -142,6 +145,10 @@ export default function ProgressionPage(): ReactNode {
   const completedCodes = progression.completedRooms.map((room) => room.code);
   const resources = useProgressionResources(completedCodes);
   const completedSet = useMemo(() => new Set(completedCodes), [completedCodes]);
+  const missing =
+    resources.status === "ok"
+      ? resources.data.missing.filter((code) => completedSet.has(code))
+      : [];
   const completionByCode = useMemo(
     () => new Map(progression.completedRooms.map((room) => [room.code, room.completedAt])),
     [progression.completedRooms],
@@ -188,18 +195,25 @@ export default function ProgressionPage(): ReactNode {
       {resources.status === "loading" && resources.data === null && (
         <Loading label="Chargement de votre progression" />
       )}
-      {resources.status === "error" && resources.data === null && (
+      {resources.status === "error" && (
         <ErrorState error={resources.error} onRetry={resources.reload} />
       )}
 
       {resources.data !== null && (
         <>
-          <MissingRooms
-            codes={resources.data.missing}
-            onForget={() => {
-              progression.forget(resources.data?.missing ?? []);
-            }}
-          />
+          {resources.status === "ok" && resources.data.unavailable.length > 0 && (
+            <div className="alerte-disparues">
+              <p role="status">
+                <strong>Affichage partiel.</strong> Certaines rooms de votre progression n’ont pas
+                pu être chargées. Les heures et la liste affichées peuvent être incomplètes. Rien
+                n’a été retiré de votre progression.
+              </p>
+              <button type="button" className="bouton" onClick={resources.reload}>
+                Réessayer
+              </button>
+            </div>
+          )}
+          <MissingRooms codes={missing} onForget={() => progression.forget(missing)} />
           <ProgressionContent
             resources={resources.data}
             completedSet={completedSet}
