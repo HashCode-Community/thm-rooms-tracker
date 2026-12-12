@@ -129,6 +129,8 @@ export type ProgressionResources = Readonly<{
   rooms: readonly RoomBrief[];
   /** Codes presents dans le navigateur mais absents du catalogue. */
   missing: readonly string[];
+  /** Codes que la requête n’a pas pu vérifier ; ne jamais les retirer. */
+  unavailable: readonly string[];
   tracks: readonly TrackDetailResponse[];
 }>;
 
@@ -237,30 +239,30 @@ export function chunkCodes(
  * ce qui est faux des le premier titre non-ASCII — il y en a un dans le dataset.
  *
  * L'ordre rendu est donc celui de l'appelant, qui ne depend d'aucune tranche.
- * L'invariant tenu ici est plus fort que l'ordre : `rooms` et `missing` forment
- * ensemble, exactement une fois chacun, les codes demandes. Aucun code ne peut
- * disparaitre entre deux tranches.
+ * Une absence n’est confirmée que lorsque l’API la signale explicitement.
+ * Un lot en échec ne doit jamais rendre ses codes supprimables.
  */
 function recompose(
   requestedCodes: readonly string[],
   batches: readonly RoomBatchResponse[],
-): { rooms: readonly RoomBrief[]; missing: readonly string[] } {
+): Pick<ProgressionResources, "rooms" | "missing" | "unavailable"> {
   const byCode = new Map<string, RoomBrief>();
+  const confirmedMissing = new Set<string>();
   for (const batch of batches) {
     for (const room of batch.rooms) byCode.set(room.code, room);
+    for (const code of batch.missing) confirmedMissing.add(code);
   }
 
   const rooms: RoomBrief[] = [];
   const missing: string[] = [];
-  const seen = new Set<string>();
+  const unavailable: string[] = [];
   for (const code of requestedCodes) {
-    if (seen.has(code)) continue;
-    seen.add(code);
     const room = byCode.get(code);
-    if (room === undefined) missing.push(code);
-    else rooms.push(room);
+    if (room !== undefined) rooms.push(room);
+    else if (confirmedMissing.has(code)) missing.push(code);
+    else unavailable.push(code);
   }
-  return { rooms, missing };
+  return { rooms, missing, unavailable };
 }
 
 /**
@@ -281,26 +283,37 @@ function recompose(
  *      la page entiere — l'utilisateur perdait l'acces a une progression
  *      parfaitement valide a cause d'une seule entree.
  *
- * `/api/rooms/batch` rend les deux impossibles : les codes inconnus reviennent
- * dans `missing` avec un statut 200, et le catalogue entier tient en 8 tranches.
+ * Sur `/api/rooms/batch`, les codes inconnus reviennent dans `missing` avec
+ * un statut 200. Un échec réseau reste possible : les tranches réussies restent
+ * consultables, les autres sont signalées sans modifier la progression locale.
  */
 export async function loadProgressionResources(
   completedRoomCodes: readonly string[],
   signal: AbortSignal,
 ): Promise<ProgressionResources> {
-  const [batches, trackList] = await Promise.all([
-    Promise.all(
-      chunkCodes(completedRoomCodes).map((chunk) =>
+  signal.throwIfAborted();
+  const requestedCodes = [...new Set(completedRoomCodes)];
+  const [results, trackList] = await Promise.all([
+    Promise.allSettled(
+      chunkCodes(requestedCodes).map((chunk) =>
         request<RoomBatchResponse>(urls.roomBatch(chunk), signal),
       ),
     ),
     request<TrackListResponse>(urls.tracks(), signal),
   ]);
+  signal.throwIfAborted();
+
+  const batches = results.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value] : [],
+  );
+  const firstFailure = results.find((result) => result.status === "rejected");
+  if (batches.length === 0 && firstFailure !== undefined) throw firstFailure.reason;
+
   const tracks = await Promise.all(
     trackList.data.map((track) => request<TrackDetailResponse>(urls.track(track.slug), signal)),
   );
-
-  return { ...recompose(completedRoomCodes, batches), tracks };
+  signal.throwIfAborted();
+  return { ...recompose(requestedCodes, batches), tracks };
 }
 
 // --- Hook de chargement ----------------------------------------------------

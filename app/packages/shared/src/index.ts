@@ -22,6 +22,7 @@ export {
   RoomFiltersSchema,
   RoomListQuerySchema,
   RoomSearchSchema,
+  SlugSchema,
   SORT_KEYS,
   SortSchema,
   TagQuerySchema,

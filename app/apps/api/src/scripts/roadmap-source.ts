@@ -1,6 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { ProvenanceSchema, STEP_ROOM_REQUIREMENTS, TRACK_LEVELS } from "@thm/shared";
+import { join } from "node:path";
+import {
+  ProvenanceSchema,
+  RoomCodeSchema,
+  SlugSchema,
+  STEP_ROOM_REQUIREMENTS,
+  TRACK_LEVELS,
+} from "@thm/shared";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
@@ -15,22 +21,6 @@ import { z } from "zod";
  * le document et ce qui etait attendu. Un contenu editorial mal forme doit
  * s'arreter bruyamment : personne ne relit un avertissement.
  */
-
-const SlugSchema = z
-  .string()
-  .min(1)
-  .max(80)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug attendu : minuscules, chiffres et tirets");
-
-/**
- * `code` de room, casse PRESERVEE (ADR-0001 Q1). Rien ne doit le replier : 14 des
- * 714 codes portent des majuscules et l'URL TryHackMe en depend.
- */
-const RoomCodeSchema = z
-  .string()
-  .min(1)
-  .max(120)
-  .regex(/^[A-Za-z0-9._~-]+$/, "code de room invalide");
 
 const StepRoomSchema = z.strictObject({
   code: RoomCodeSchema,
@@ -193,8 +183,4 @@ export function citedRoomCodes(tracks: LoadedTrack[]): Set<string> {
     }
   }
   return codes;
-}
-
-export function describeSource(path: string): string {
-  return basename(path);
 }
